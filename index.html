@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mi posición BTC</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@200;300;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: sober, elegant private-banking terminal on a phone.
+   IDEA: an exchange depth ladder: price rung glides between entry, stop and liquidation as BTC moves.
+   PICTURE: tall ladder with soft navy bands; every figure glides to its new value.
+   COLOUR and TYPE: deep navy ground, ice-blue accent, muted coral for danger, sage for profit. Inter Tight 200/300 figures, Inter text.
+   LAYOUT: one phone column: price, what-if slider, ladder, figures, simulator, log, settings. */
+:root{color-scheme:dark;--bg:#07142b;--bg2:#0b1c3a;--card:#0f2347;--line:#1c3563;--ink:#eef3fb;--soft:#93a7c8;--ice:#8cc8ff;--coral:#ef8f86;--sage:#7fd1ad;--gold:#e8c987}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(120% 60% at 50% -10%,#14305f 0%,var(--bg) 55%) fixed,var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:560px;margin:0 auto;padding:18px 16px 56px}
+h2{font:300 22px/1.2 "Inter Tight",Inter,sans-serif;margin:36px 0 12px;letter-spacing:.01em}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.card{background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,0)) ,var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.muted{color:var(--soft);font-size:14px}
+button,input,select,textarea{font:inherit;font-size:16px;color:var(--ink)}
+button{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);padding:0 16px;cursor:pointer;transition:background .2s}
+button:hover{background:#13295a}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--ice);outline-offset:2px}
+button.pri{background:var(--ice);color:#07142b;border-color:var(--ice);font-weight:600}
+input,select,textarea{width:100%;min-height:44px;background:#081733;border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+label{display:block;font-size:14px;color:var(--soft);margin-bottom:4px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.tag{font-size:14px;color:var(--soft);letter-spacing:.02em}
+.chip{display:inline-flex;align-items:center;gap:7px;font-size:13px;padding:5px 11px;border-radius:99px;border:1px solid var(--line);color:var(--soft)}
+.chip i{width:7px;height:7px;border-radius:50%;background:var(--soft)}
+.chip.live i{background:var(--sage);box-shadow:0 0 0 0 var(--sage);animation:pulse 2s infinite}
+.chip.sim{color:var(--gold);border-color:#5b4a26}.chip.sim i{background:var(--gold)}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(127,209,173,.6)}100%{box-shadow:0 0 0 9px rgba(127,209,173,0)}}
+.priceBtn{all:unset;cursor:pointer;display:block;margin:14px 0 2px}
+.priceBtn:focus-visible{outline:2px solid var(--ice)}
+.price{font:200 clamp(48px,15vw,72px)/1 "Inter Tight",Inter,sans-serif;letter-spacing:-.02em;transition:color .4s}
+.price.up{color:var(--sage)}.price.down{color:var(--coral)}.price.simc{color:var(--gold)}
+.pnl{font-size:18px;margin-top:6px;transition:color .4s}
+.pnl.neg{color:var(--coral)}.pnl.pos{color:var(--sage)}
+.editP{display:flex;gap:8px;margin-top:10px}
+.age{color:var(--soft);font-size:13px;margin-top:4px}
+.alert{margin-top:16px;border-radius:14px;padding:12px 14px;background:rgba(239,143,134,.1);border:1px solid rgba(239,143,134,.35);color:#f6c9c4;font-size:15px}
+</style>
+<header>
+  <div class="top"><span class="tag">BTCUSDT · Long · BingX</span><span id="chip" class="chip"><i></i><span id="chipT">Precio manual</span></span></div>
+  <button class="priceBtn" id="priceBtn" aria-label="Cambiar precio"><div class="price num" id="price">—</div></button>
+  <div class="pnl num" id="pnl">Cargando tu posición…</div>
+  <div class="editP" id="editP" hidden><input id="pIn" type="number" inputmode="decimal" step="0.01" aria-label="Precio actual de BTC"><button class="pri" id="pOk">Listo</button></div>
+  <div class="age" id="pAge"></div>
+  <div class="alert" id="stopAlert" hidden>El stop de <span id="stopTxt" class="num"></span> no está cargado en BingX. Si el precio cae mientras no mirás, lo único que te cubre es la liquidación.</div>
+</header>
+
+<style>
+.what{margin-top:22px}
+.whatTop{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.whatTop button{min-height:36px;font-size:14px;padding:0 12px}
+input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;padding:0;border:0;min-height:44px}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(90deg,var(--coral),#2b4a86 40%,var(--ice))}
+input[type=range]::-moz-range-track{height:4px;border-radius:4px;background:linear-gradient(90deg,var(--coral),#2b4a86 40%,var(--ice))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-11px;border-radius:50%;background:var(--ink);border:4px solid var(--ice);box-shadow:0 2px 10px rgba(0,0,0,.4)}
+input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--ink);border:4px solid var(--ice)}
+</style>
+<section class="what" aria-label="Simular precio">
+  <div class="whatTop"><span class="muted">Mové el precio y mirá qué pasa</span><button id="realBtn" hidden>Volver al real</button></div>
+  <input type="range" id="what" min="0" max="1" step="10" value="0" aria-label="Precio simulado de BTC">
+</section>
+
+<style>
+.lad{position:relative;height:400px;margin-top:6px;border-radius:18px;overflow:hidden;background:linear-gradient(180deg,#0c1f42,#091833);border:1px solid var(--line)}
+.lad .z{position:absolute;left:0;right:0;transition:top .7s cubic-bezier(.2,.8,.2,1),height .7s cubic-bezier(.2,.8,.2,1)}
+.zStop{background:linear-gradient(180deg,rgba(239,143,134,.06),rgba(239,143,134,.18))}
+.zLiq{background:rgba(239,143,134,.32)}
+.zGap{background:rgba(140,200,255,.08)}
+.zGap.gain{background:rgba(127,209,173,.12)}
+.lv{position:absolute;left:0;right:0;height:0;transition:top .7s cubic-bezier(.2,.8,.2,1)}
+.lv .ln{position:absolute;left:118px;right:12px;top:0;border-top:1px solid currentColor}
+.lv.dash .ln{border-top-style:dashed}
+.lv .lb{position:absolute;left:12px;width:98px;top:-17px;text-align:right;transition:transform .7s cubic-bezier(.2,.8,.2,1)}
+.lv .lb b{display:block;font-size:12px;font-weight:600;letter-spacing:.02em}
+.lv .lb span{display:block;font-size:12px;color:var(--soft)}
+.lv .pc{position:absolute;right:16px;top:-21px;font-size:12px;color:var(--soft)}
+.lv.act .ln{border-top-width:2px;box-shadow:0 0 14px 2px rgba(238,243,251,.35)}
+.lv.act .dot{position:absolute;left:112px;top:-6px;width:12px;height:12px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 5px rgba(238,243,251,.15)}
+.lv.act.simc{color:var(--gold)}.lv.act.simc .dot{background:var(--gold)}
+@media(max-width:380px){.lv .ln{left:100px}.lv .lb{width:82px}.lv.act .dot{left:94px}}
+</style>
+<section aria-label="Escalera de precios">
+  <div class="lad" id="lad">
+    <div class="z zStop" id="zStop"></div><div class="z zLiq" id="zLiq"></div><div class="z zGap" id="zGap"></div>
+  </div>
+</section>
+
+<style>
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.k{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:13px 14px;transition:border-color .4s}
+.k b{display:block;font:300 24px/1.2 "Inter Tight",Inter,sans-serif;margin:2px 0}
+.k small{display:block;color:var(--soft);font-size:13px}
+.k.red b{color:var(--coral)}
+.k.flash{border-color:var(--ice)}
+</style>
+<section>
+  <h2>Tu posición</h2>
+  <div class="grid" id="kpis">
+    <div class="k red"><small id="kLiqT">Liquidación</small><b class="num" id="kLiq">—</b><small id="kLiqS"></small></div>
+    <div class="k red"><small>Si salta el stop</small><b class="num" id="kStop">—</b><small id="kStopS"></small></div>
+    <div class="k"><small>Resultado ahora</small><b class="num" id="kPnl">—</b><small id="kPnlS"></small></div>
+    <div class="k"><small>Para salir hecho</small><b class="num" id="kSuba">—</b><small>Sin comisiones ni funding</small></div>
+    <div class="k"><small>Margen puesto</small><b class="num" id="kM">—</b><small>Lo máximo en juego acá</small></div>
+    <div class="k"><small>Precio promedio</small><b class="num" id="kAvg">—</b><small id="kAvgS"></small></div>
+  </div>
+</section>
+
+<style>
+.opts{display:grid;gap:10px;margin-top:12px}
+.opt h3{font:500 16px/1.3 Inter,sans-serif;margin:0 0 8px}
+.row{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:15px}
+.row:first-of-type{border-top:0}
+.row span:first-child{color:var(--soft)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:10px}
+</style>
+<section>
+  <h2>Simulador antes de aportar</h2>
+  <div class="card">
+    <div class="two">
+      <div><label for="sPesos">Pesos que vas a meter</label><input id="sPesos" type="number" inputmode="numeric" value="85000"></div>
+      <div><label for="sLev">Apalanc.</label><select id="sLev"><option>2</option><option>3</option><option selected>5</option><option>10</option></select></div>
+    </div>
+    <p class="muted" id="sUsdt" style="margin:8px 0 0"></p>
+  </div>
+  <div class="opts">
+    <div class="card opt"><h3>A · Solo agrego margen</h3><div id="optA"></div></div>
+    <div class="card opt"><h3>B · Compro más BTC</h3><div id="optB"></div></div>
+  </div>
+</section>
+
+<style>
+.mov{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:12px 0;border-top:1px solid var(--line)}
+.mov:first-child{border-top:0}
+.mov .t{font-weight:600}
+.mov .n{grid-column:1/-1;color:var(--soft);font-size:14px}
+.mov .del{min-height:36px;font-size:14px;color:var(--soft)}
+.form{display:grid;gap:10px;margin-top:14px}
+.f2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+</style>
+<section>
+  <h2>Registro de movimientos</h2>
+  <div class="card">
+    <div id="movs"><p class="muted">Todavía no hay movimientos.</p></div>
+    <button id="addBtn" style="width:100%;margin-top:10px">+ Cargar movimiento</button>
+    <form class="form" id="form" hidden>
+      <div class="f2">
+        <div><label for="fFecha">Fecha</label><input id="fFecha" type="date" required></div>
+        <div><label for="fTipo">Tipo</label><select id="fTipo"><option value="margen">Agregar margen</option><option value="compra">Compra (agranda)</option><option value="apertura">Apertura</option><option value="retiro">Retiro de margen</option></select></div>
+        <div><label for="fUsdt">USDT</label><input id="fUsdt" type="number" inputmode="decimal" step="0.01" required></div>
+        <div><label for="fPesos">Pesos usados</label><input id="fPesos" type="number" inputmode="numeric"></div>
+        <div><label for="fBtc">BTC comprados</label><input id="fBtc" type="number" inputmode="decimal" step="0.00001" value="0"></div>
+        <div><label for="fPrecio">Precio BTC</label><input id="fPrecio" type="number" inputmode="decimal" step="0.01"></div>
+      </div>
+      <div><label for="fNota">¿Por qué lo hice?</label><textarea id="fNota" rows="2"></textarea></div>
+      <div class="f2"><button type="button" id="fCancel">Cancelar</button><button class="pri" type="submit">Guardar</button></div>
+    </form>
+  </div>
+</section>
+
+<style>
+details.card summary{cursor:pointer;font-weight:500;min-height:28px}
+.set{display:grid;gap:12px;margin-top:12px}
+.chk{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:16px}
+.chk input{width:22px;min-height:22px;height:22px;accent-color:var(--ice)}
+.save{font-size:13px;color:var(--soft);margin-top:24px;text-align:center}
+</style>
+<section id="ajustes">
+  <h2>Ajustes</h2>
+  <details class="card"><summary>Stop, cotización y liquidación</summary>
+    <div class="set">
+      <label class="chk"><input type="checkbox" id="cStopOn"> El stop está cargado en BingX</label>
+      <div class="f2">
+        <div><label for="cStop">Stop loss</label><input id="cStop" type="number" inputmode="decimal"></div>
+        <div><label for="cCot">USDT en pesos</label><input id="cCot" type="number" inputmode="decimal"></div>
+        <div><label for="cLiq">Liquidación en BingX</label><input id="cLiq" type="number" inputmode="decimal" placeholder="Opcional"></div>
+        <div><label for="cMmr">Mantenimiento %</label><input id="cMmr" type="number" inputmode="decimal" step="0.05"></div>
+      </div>
+      <div class="f2"><button type="button" id="expBtn">Copiar mis datos</button><button type="button" id="impBtn">Pegar datos</button></div>
+      <div id="impBox" hidden><label for="impTxt">Pegá acá los datos copiados del otro dispositivo</label><textarea id="impTxt" rows="3"></textarea><button class="pri" type="button" id="impOk" style="width:100%;margin-top:8px">Importar</button></div>
+      <p class="muted" id="impMsg" style="margin:0"></p>
+      <p class="muted" style="margin:0">Si cargás la liquidación que muestra BingX, la página usa esa. Cuando sumás un movimiento se borra, para que la vuelvas a copiar del exchange.</p>
+    </div>
+  </details>
+</section>
+<p class="save" id="saveNote"></p>
+
+</div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const nf=d=>new Intl.NumberFormat('es-AR',{minimumFractionDigits:d,maximumFractionDigits:d});
+const f0=nf(0),f2=nf(2),f1=nf(1),f5=nf(5);
+const usd=v=>f2.format(v), ars=v=>'$ '+f0.format(v), pct=v=>(v>0?'+':'')+f1.format(v*100)+'%', sg=v=>(v>0?'+':'')+f2.format(v);
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const TIPOS={apertura:'Apertura',compra:'Compra',margen:'Agregar margen',retiro:'Retiro de margen'};
+const DEF={cfg:{stop:38900,cot:1619,mmr:3.9,liqBingx:null,stopOn:false,precio:null,precioAt:null},movs:[]};
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let st=JSON.parse(JSON.stringify(DEF)), live=null, simP=null, lastP=null, ref=null, mode='local', loaded=false, canEdit=true;
+
+/* número que se desliza a su nuevo valor */
+function tw(el,v,fmt){
+  if(!el)return; const from=el._v; el._v=v;
+  if(RM||from==null||!isFinite(from)||from===v){el.textContent=fmt(v);return}
+  const t0=performance.now(),d=650; cancelAnimationFrame(el._r);
+  const step=t=>{const p=Math.min(1,(t-t0)/d),e=1-Math.pow(1-p,3);el.textContent=fmt(from+(v-from)*e);if(p<1)el._r=requestAnimationFrame(step)};
+  el._r=requestAnimationFrame(step);
+}
+function txt(id,s){const e=$(id);if(e&&e.textContent!==s)e.textContent=s}
+
+function calc(P){
+  const c=st.cfg; let size=0,cost=0,M=0;
+  for(const m of st.movs){const b=+m.btc||0;size+=b;if(b>0)cost+=b*(+m.precio||0);M+=(m.tipo==='retiro'?-1:1)*(+m.usdt||0)}
+  const avg=size>0?cost/size:0, mm=(+c.mmr||0)/100;
+  const est=size>0?(size*avg-M)/(size*(1-mm)):0;
+  const liq=c.liqBingx?+c.liqBingx:est, delta=liq-est;
+  return {size,avg,M,mm,est,liq,delta,P,pnl:size*(P-avg),stopL:size*(c.stop-avg),lev:M>0?size*avg/M:0,col:P?liq/P-1:0,suba:P?avg/P-1:0};
+}
+const realP=()=>live??st.cfg.precio??0;
+const price=()=>simP??realP();
+
+function render(){
+  const P=price(), k=calc(P), c=st.cfg, has=st.movs.length>0;
+  const pe=$('price');
+  if(P){tw(pe,P,usd)}else{pe._v=null;pe.textContent='Tocá para cargar el precio'}
+  pe.classList.toggle('simc',simP!=null);
+  if(simP==null&&lastP!=null&&P!==lastP){pe.classList.remove('up','down');void pe.offsetWidth;pe.classList.add(P>lastP?'up':'down');clearTimeout(pe._t);pe._t=setTimeout(()=>pe.classList.remove('up','down'),1200)}
+  if(simP==null)lastP=P;
+  const chip=$('chip');chip.classList.toggle('live',live!=null&&simP==null);chip.classList.toggle('sim',simP!=null);
+  txt('chipT',simP!=null?'Simulando':live!=null?'En vivo':'Precio manual');
+  const pn=$('pnl');
+  if(!has){pn.textContent=loaded?'Cargá tu primer movimiento abajo.':'Cargando tu posición…';pn.className='pnl';pn._v=null}
+  else{tw(pn,k.pnl,v=>sg(v)+' USDT · '+ars(v*c.cot));pn.className='pnl num '+(k.pnl<0?'neg':'pos')}
+  if(simP!=null)txt('pAge','Así quedaría si BTC estuviera en '+usd(simP)+'.');
+  else if(live==null&&c.precioAt){const m=Math.round((Date.now()-c.precioAt)/60000);txt('pAge','Actualizado '+(m<1?'recién':m<60?'hace '+m+' min':m<2880?'hace '+Math.round(m/60)+' h':'hace '+Math.round(m/1440)+' días')+(canEdit?'. Tocá el precio para cambiarlo.':'.'))}
+  else txt('pAge','');
+  $('stopAlert').hidden=!!c.stopOn||!has; txt('stopTxt',usd(c.stop));
+  $('realBtn').hidden=simP==null;
+  if(has&&P){
+    txt('kLiqT','Liquidación'+(c.liqBingx?' (BingX)':' (estimada)'));
+    tw($('kLiq'),k.liq,usd); tw($('kLiqS'),k.col,v=>'Falta '+pct(v)+' de caída');
+    tw($('kStop'),k.stopL,v=>usd(v)+' USDT'); txt('kStopS',ars(k.stopL*c.cot)+' · '+f0.format(k.M?-k.stopL/k.M*100:0)+'% del margen');
+    tw($('kPnl'),k.pnl,v=>sg(v)); tw($('kPnlS'),k.M?k.pnl/k.M:0,v=>pct(v)+' sobre el margen');
+    $('kPnl').style.color=k.pnl<0?'var(--coral)':'var(--sage)';
+    tw($('kSuba'),k.suba,v=>k.suba<=0?'Ya en ganancia':pct(v));
+    tw($('kM'),k.M,v=>usd(v)+' USDT'); tw($('kAvg'),k.avg,usd);
+    txt('kAvgS','Apalanc. real '+f1.format(k.lev)+'x · '+f5.format(k.size)+' BTC');
+  }
+  sim(k); ladder(k);
+  for(const [id,key] of [['cStop','stop'],['cCot','cot'],['cMmr','mmr'],['cLiq','liqBingx']]) if(document.activeElement!==$(id)) $(id).value=c[key]??'';
+  $('cStopOn').checked=!!c.stopOn;
+  $('ajustes').hidden=!canEdit;$('addBtn').hidden=!canEdit||!$('form').hidden;if(!canEdit)$('form').hidden=true;
+  txt('saveNote','Tus datos se guardan en este dispositivo. Para pasarlos a otro, usá Copiar y Pegar en Ajustes.');
+}
+
+function sim(k){
+  const c=st.cfg,P=k.P,pes=+$('sPesos').value||0,lev=+$('sLev').value,u=pes/(c.cot||1);
+  txt('sUsdt','≈ '+usd(u)+' USDT a '+f0.format(c.cot)+' pesos cada uno'+(simP!=null?' · con BTC simulado en '+usd(simP):''));
+  if(!st.movs.length||!P){$('optA').innerHTML=$('optB').innerHTML='<p class="muted">Necesito tu posición y el precio.</p>';return}
+  const row=(box,i,a,v,fmt)=>{let r=box.children[i];if(!r){r=document.createElement('div');r.className='row';r.innerHTML='<span></span><span class="num"></span>';box.append(r)}r.firstChild.textContent=a;tw(r.lastChild,v,fmt)};
+  const A=$('optA'),B=$('optB');if(A.querySelector('p'))A.innerHTML='';if(B.querySelector('p'))B.innerHTML='';
+  const liqA=(k.size*k.avg-k.M-u)/(k.size*(1-k.mm))+k.delta;
+  row(A,0,'Nueva liquidación',liqA,usd);row(A,1,'Baja',k.liq-liqA,usd);row(A,2,'Pérdida si salta el stop',k.stopL,v=>usd(v)+' (igual)');row(A,3,'Total en juego',k.M+u,v=>usd(v)+' USDT');
+  const nb=u*lev/P,S=k.size+nb,avgB=(k.size*k.avg+u*lev)/S,liqB=(k.size*k.avg+u*lev-k.M-u)/(S*(1-k.mm))+k.delta,stB=S*(c.stop-avgB);
+  row(B,0,'Nuevo promedio',avgB,usd);row(B,1,'Nueva liquidación',liqB,usd);row(B,2,'Pérdida si salta el stop',stB,usd);row(B,3,'Total en juego',k.M+u,v=>usd(v)+' USDT');
+}
+
+/* escalera: elementos fijos que se deslizan */
+const LV={};
+function lv(key,name,color,cls){
+  if(LV[key])return LV[key];
+  const d=document.createElement('div');d.className='lv '+(cls||'');d.style.color=color;
+  d.innerHTML='<div class="ln"></div>'+(key==='act'?'<div class="dot"></div>':'')+'<div class="lb"><b></b><span class="num"></span></div><div class="pc num"></div>';
+  d.querySelector('b').textContent=name;$('lad').append(d);return LV[key]=d;
+}
+function ladder(k){
+  const lad=$('lad'),H=lad.clientHeight,c=st.cfg,P=k.P;
+  const show=st.movs.length&&P;lad.style.visibility=show?'visible':'hidden';if(!show||!H)return;
+  const lo=Math.min(k.liq,c.stop,P)*.9,hi=Math.max(k.avg,P)*1.06;
+  const y=v=>H-14-(v-lo)/(hi-lo)*(H-28);
+  const L=[['act','Precio',simP!=null?'var(--gold)':'var(--ink)','act',P],['avg','Entrada','var(--ice)','',k.avg],['stop','Stop','var(--gold)','dash',c.stop],['liq','Liquidación','var(--coral)','',k.liq]].filter(x=>x[4]>0);
+  const items=L.map(x=>({el:lv(x[0],x[1],x[2],x[3]),key:x[0],v:x[4],y:y(x[4])}));
+  items.forEach(o=>{o.el.classList.toggle('simc',o.key==='act'&&simP!=null);o.el.style.color=o.key==='act'?(simP!=null?'var(--gold)':'var(--ink)'):o.el.style.color;o.el.style.top=o.y+'px';tw(o.el.querySelector('.lb span'),o.v,f0.format);const pc=o.el.querySelector('.pc');if(o.key==='act')pc.textContent='';else tw(pc,o.v/P-1,pct)});
+  const s=[...items].sort((a,b)=>a.y-b.y);let prev=-1e9;
+  s.forEach(o=>{const ly=Math.max(o.y,prev+36,20);o.off=ly-o.y;prev=ly});
+  const over=prev-(H-18);if(over>0)s.forEach(o=>o.off-=over);
+  s.forEach(o=>o.el.querySelector('.lb').style.transform='translateY('+o.off+'px)');
+  const z=(id,a,b)=>{const e=$(id);e.style.top=Math.min(a,b)+'px';e.style.height=Math.abs(b-a)+'px'};
+  z('zStop',y(c.stop),H);z('zLiq',y(k.liq),H);z('zGap',y(k.avg),y(P));$('zGap').classList.toggle('gain',P>k.avg);
+  const w=$('what');w.min=Math.round(lo/10)*10;w.max=Math.round(hi/10)*10;if(document.activeElement!==w)w.value=P;
+}
+new ResizeObserver(()=>ladder(calc(price()))).observe($('lad'));
+
+let saving=Promise.resolve();
+function save(){
+  render();if(!canEdit)return;
+  const body=JSON.parse(JSON.stringify(st));
+  if(mode==='db'&&ref)saving=saving.then(()=>ref.set(body)).catch(e=>txt('saveNote','No se pudo guardar ('+(e&&e.code||'error')+').'));
+  else{try{localStorage.setItem('btcpos',JSON.stringify(body))}catch(e){}}
+}
+let tmr;function saveSoon(){clearTimeout(tmr);tmr=setTimeout(save,600)}
+
+$('what').oninput=e=>{simP=+e.target.value;render()};
+$('realBtn').onclick=()=>{simP=null;render()};
+$('priceBtn').onclick=()=>{if(!canEdit)return;$('editP').hidden=false;$('pIn').value=realP()||'';$('pIn').focus()};
+$('pOk').onclick=()=>{const v=+$('pIn').value;if(v>0){simP=null;st.cfg.precio=v;st.cfg.precioAt=Date.now();save()}$('editP').hidden=true};
+$('pIn').onkeydown=e=>{if(e.key==='Enter')$('pOk').click()};
+$('sPesos').oninput=$('sLev').onchange=()=>sim(calc(price()));
+for(const [id,key] of [['cStop','stop'],['cCot','cot'],['cMmr','mmr'],['cLiq','liqBingx']])$(id).oninput=()=>{const v=$(id).value;st.cfg[key]=v===''?null:+v;if(key!=='liqBingx'&&st.cfg[key]==null)st.cfg[key]=DEF.cfg[key];saveSoon();render()};
+$('expBtn').onclick=async()=>{const t=JSON.stringify(st);try{await navigator.clipboard.writeText(t);txt('impMsg','Copiado. Abrí la página en el otro dispositivo y tocá Pegar datos.')}catch(e){$('impBox').hidden=false;$('impTxt').value=t;$('impTxt').select();txt('impMsg','Copiá el texto de arriba a mano.')}};
+$('impBtn').onclick=()=>{$('impBox').hidden=false;$('impTxt').value='';$('impTxt').focus()};
+$('impOk').onclick=()=>{try{const v=JSON.parse($('impTxt').value);if(!v||!Array.isArray(v.movs))throw 0;st={cfg:{...DEF.cfg,...(v.cfg||{})},movs:v.movs.map(x=>({...x}))};$('impBox').hidden=true;movs();save();txt('impMsg','Listo, datos importados.')}catch(e){txt('impMsg','Ese texto no parece una copia de tus datos.')}};
+$('cStopOn').onchange=()=>{st.cfg.stopOn=$('cStopOn').checked;save()};
+$('addBtn').onclick=()=>{$('form').hidden=false;$('addBtn').hidden=true;$('fFecha').value=today();$('fPrecio').value=realP()?realP().toFixed(2):'';$('fUsdt').focus()};
+$('fCancel').onclick=()=>{$('form').hidden=true;$('addBtn').hidden=!canEdit};
+$('form').onsubmit=e=>{e.preventDefault();
+  const m={id:Date.now().toString(36),fecha:$('fFecha').value,tipo:$('fTipo').value,usdt:+$('fUsdt').value||0,pesos:+$('fPesos').value||null,btc:+$('fBtc').value||0,precio:+$('fPrecio').value||null,nota:$('fNota').value.trim()};
+  st.movs.push(m);st.cfg.liqBingx=null;$('form').reset();$('form').hidden=true;movs();save()};
+
+function movs(){
+  const el=$('movs');
+  if(!st.movs.length){el.innerHTML='<p class="muted">Todavía no hay movimientos.</p>';return}
+  el.innerHTML='';
+  [...st.movs].sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||'')||(b.id>a.id?1:-1)).forEach(m=>{
+    const d=document.createElement('div');d.className='mov';
+    const t=document.createElement('div');t.className='t';t.textContent=(TIPOS[m.tipo]||m.tipo)+' · '+(m.fecha||'').split('-').reverse().join('/');
+    const b=document.createElement(canEdit?'button':'span');
+    if(canEdit){b.className='del';b.textContent='Borrar';b.onclick=()=>{if(b.dataset.c){st.movs=st.movs.filter(x=>x.id!==m.id);movs();save()}else{b.dataset.c=1;b.textContent='¿Seguro?';setTimeout(()=>{b.dataset.c='';b.textContent='Borrar'},3000)}}}
+    const n=document.createElement('div');n.className='n num';
+    n.textContent=[(m.tipo==='retiro'?'−':'+')+usd(+m.usdt||0)+' USDT',+m.btc?f5.format(m.btc)+' BTC':'',m.precio?'a '+usd(m.precio):'',m.pesos?ars(m.pesos):''].filter(Boolean).join(' · ');
+    d.append(t,b,n);
+    if(m.nota){const q=document.createElement('div');q.className='n';q.textContent=m.nota;d.append(q)}
+    el.append(d)});
+}
+
+async function tick(){
+  let v=0;
+  try{const r=await fetch('https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT',{cache:'no-store'});v=+(await r.json()).price}catch(e){}
+  if(!(v>0)){try{const r=await fetch('https://api.coinbase.com/v2/prices/BTC-USD/spot',{cache:'no-store'});v=+(await r.json()).data.amount}catch(e){}}
+  if(v>0){live=v;render()}else{live=null;render()}
+}
+tick();setInterval(tick,5000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()});
+
+try{const l=localStorage.getItem('btcpos');if(l){const v=JSON.parse(l);st={cfg:{...DEF.cfg,...v.cfg},movs:Array.isArray(v.movs)?v.movs:[]}}}catch(e){}
+movs();render();
+loaded=true;render();
+setInterval(()=>{if(live==null&&simP==null)render()},60000);
+}
+</script>
+</body>
+</html>
